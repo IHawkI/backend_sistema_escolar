@@ -1,8 +1,14 @@
-# backend
-backend para front de proyectos
+# Backend
 
-# run
-#abrir el entorno de Python 
-source venv
-#correr el servidor
-python manage.py run
+## Descripción
+- Backend para el frontend de proyectos.
+
+## Ejecución
+1. Abre el entorno de Python:
+   ```bash
+   source venv
+   ```
+2. Inicia el servidor:
+   ```bash
+   python manage.py run
+   ```
