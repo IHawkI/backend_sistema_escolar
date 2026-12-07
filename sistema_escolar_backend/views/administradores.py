@@ -12,7 +12,7 @@ from django.contrib.auth.models import Group
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from sistema_escolar_backend.views.comun import (
-    CAMPOS_USUARIO, respuesta_faltantes, mayusculas, rol_de, prohibido, buscar_perfil
+    filtrar_y_ordenar, CAMPOS_USUARIO, respuesta_faltantes, mayusculas, rol_de, prohibido, buscar_perfil
 )
 
 ROL = "administrador"
@@ -23,7 +23,29 @@ class AdminAll(generics.CreateAPIView):
     permission_classes = (permissions.IsAuthenticated,)
     # Invocamos la petición GET para obtener todos los administradores
     def get(self, request, *args, **kwargs):
-        admin = Administradores.objects.filter(user__is_active = True).order_by("id")
+        admin = filtrar_y_ordenar(
+            Administradores.objects.filter(user__is_active=True).select_related("user"),
+            request.query_params,
+            campos_busqueda=["user__first_name", "user__last_name", "user__email",
+                             "clave_admin", "rfc", "ocupacion"],
+            filtros={
+                "ocupacion": "ocupacion__icontains",
+                "edad": "edad",
+                "edad_min": "edad__gte",
+                "edad_max": "edad__lte",
+            },
+            orden_permitido={
+                "id": "id",
+                "clave_admin": "clave_admin",
+                "nombre": "user__first_name",
+                "apellido": "user__last_name",
+                "email": "user__email",
+                "rfc": "rfc",
+                "ocupacion": "ocupacion",
+                "edad": "edad",
+                "creation": "creation",
+            },
+        )
         lista = AdminSerializer(admin, many=True).data
         return Response(lista, 200)
 

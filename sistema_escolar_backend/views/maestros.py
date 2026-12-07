@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from django.contrib.auth.models import Group
 from django.utils import timezone
 from sistema_escolar_backend.views.comun import (
-    CAMPOS_USUARIO, respuesta_faltantes, a_fecha, mayusculas, rol_de, prohibido, buscar_perfil
+    filtrar_y_ordenar, CAMPOS_USUARIO, respuesta_faltantes, a_fecha, mayusculas, rol_de, prohibido, buscar_perfil
 )
 
 ROL = "maestro"
@@ -25,7 +25,27 @@ class MaestrosAll(generics.CreateAPIView):
     # Necesita permisos de autenticación de usuario para poder acceder a la petición
     permission_classes = (permissions.IsAuthenticated,)
     def get(self, request, *args, **kwargs):
-        maestros = Maestros.objects.filter(user__is_active=True).order_by("id")
+        maestros = filtrar_y_ordenar(
+            Maestros.objects.filter(user__is_active=True).select_related("user"),
+            request.query_params,
+            campos_busqueda=["user__first_name", "user__last_name", "user__email",
+                             "id_trabajador", "rfc", "cubiculo", "area_investigacion"],
+            filtros={
+                "area_investigacion": "area_investigacion__icontains",
+                "cubiculo": "cubiculo__icontains",
+            },
+            orden_permitido={
+                "id": "id",
+                "id_trabajador": "id_trabajador",
+                "nombre": "user__first_name",
+                "apellido": "user__last_name",
+                "email": "user__email",
+                "cubiculo": "cubiculo",
+                "area_investigacion": "area_investigacion",
+                "fecha_nacimiento": "fecha_nacimiento",
+                "creation": "creation",
+            },
+        )
         lista = MaestroSerializer(maestros, many=True).data
         return Response(lista, 200)
     
