@@ -1,15 +1,37 @@
 import os
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Mantén la clave secreta en variables de entorno en producción
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', '-_&+lsebec(whhw!%n@ww&1j=4-^j_if9x8$q778+99oz&!ms2')
+# Render define la variable RENDER en todos sus servicios
+EN_RENDER = os.getenv('RENDER') is not None
 
-DEBUG = True  # en desarrollo
+# Mantén la clave secreta en variables de entorno en producción
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if EN_RENDER:
+        raise ImproperlyConfigured("Falta la variable de entorno DJANGO_SECRET_KEY en Render")
+    SECRET_KEY = '-_&+lsebec(whhw!%n@ww&1j=4-^j_if9x8$q778+99oz&!ms2'  # solo para desarrollo local
+
+# DEBUG activo en local y desactivado en Render
+DEBUG = not EN_RENDER
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+CSRF_TRUSTED_ORIGINS = []
+
+# Render define RENDER_EXTERNAL_HOSTNAME con el dominio del servicio (xxx.onrender.com)
+RENDER_EXTERNAL_HOSTNAME = os.getenv('RENDER_EXTERNAL_HOSTNAME')
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+    CSRF_TRUSTED_ORIGINS.append('https://' + RENDER_EXTERNAL_HOSTNAME)
+
+if EN_RENDER:
+    # Render atiende HTTPS y reenvía la petición a Django; esta cabecera indica que fue segura
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -26,6 +48,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # sirve los estáticos (panel de Django) con DEBUG = False
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',     # CORS debe ir antes de CommonMiddleware
     'django.middleware.common.CommonMiddleware',
@@ -40,6 +63,8 @@ CORS_ALLOWED_ORIGINS = [
     'http://localhost:4200',
     'http://localhost:49476',
 ]
+# Orígenes extra (ej. el frontend desplegado), separados por coma en la variable CORS_ALLOWED_ORIGINS
+CORS_ALLOWED_ORIGINS += [o.strip().rstrip('/') for o in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
 
 ROOT_URLCONF = 'sistema_escolar_backend.urls'
@@ -49,7 +74,8 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
 STATIC_URL = "/static/"
-# STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+# collectstatic copia aquí los archivos estáticos; WhiteNoise los sirve en producción
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
 # TEMPLATES[0]["DIRS"] = [os.path.join(BASE_DIR, "templates")]
 # STATICFILES_DIRS = [os.path.join(BASE_DIR, "static")]
 
