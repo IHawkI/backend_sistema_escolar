@@ -8,7 +8,13 @@ from rest_framework import generics
 from rest_framework import status
 from rest_framework.response import Response
 from django.contrib.auth.models import Group
-from sistema_escolar_backend.views.comun import CAMPOS_USUARIO, respuesta_faltantes, mayusculas
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from sistema_escolar_backend.views.comun import (
+    CAMPOS_USUARIO, respuesta_faltantes, mayusculas, filtrar_y_ordenar,
+    es_admin, sin_permiso, id_de_peticion, actualizar_usuario
+)
 
 ROL = "administrador"
 
@@ -17,9 +23,35 @@ class AdminAll(generics.CreateAPIView):
     permission_classes = (permissions.IsAuthenticated,)
     # Invocamos la petición GET para obtener todos los administradores
     def get(self, request, *args, **kwargs):
-        admin = Administradores.objects.filter(user__is_active = True).order_by("id")
+        admin = filtrar_y_ordenar(
+            Administradores.objects.filter(user__is_active=True).select_related("user"),
+            request.query_params,
+            campos_busqueda=["user__first_name", "user__last_name", "user__email",
+                             "clave_admin", "rfc", "ocupacion"],
+            filtros={
+                "clave_admin": "clave_admin__icontains",
+                "ocupacion": "ocupacion__icontains",
+                "edad": "edad",
+                "edad_min": "edad__gte",
+                "edad_max": "edad__lte",
+            },
+            orden_permitido={
+                "id": "id",
+                "nombre": "user__first_name",
+                "apellido": "user__last_name",
+                "email": "user__email",
+                "clave_admin": "clave_admin",
+                "edad": "edad",
+                "creation": "creation",
+            },
+        )
         lista = AdminSerializer(admin, many=True).data
         return Response(lista, 200)
+
+def admin_activo(request):
+    # Busca el administrador (no desactivado) indicado en la petición; 404 si no existe
+    return get_object_or_404(Administradores.objects.select_related("user"),
+                             id=id_de_peticion(request), user__is_active=True)
 
 class AdminView(generics.CreateAPIView):
     # Permisos por método (sobrescribe el comportamiento default)
@@ -75,3 +107,43 @@ class AdminView(generics.CreateAPIView):
             return Response({"Administrador creado correctamente": admin.id }, 201)
 
         return Response(user.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    #Obtener un administrador por ID (?id=)
+    def get(self, request, *args, **kwargs):
+        if not es_admin(request.user):
+            return sin_permiso()
+        admin = admin_activo(request)
+        return Response(AdminSerializer(admin).data, 200)
+
+    #Actualizar los datos de un administrador (el id viene en el cuerpo)
+    @transaction.atomic
+    def put(self, request, *args, **kwargs):
+        if not es_admin(request.user):
+            return sin_permiso()
+        admin = admin_activo(request)
+        actualizar_usuario(admin.user, request.data)
+
+        campos = {"clave_admin": None, "telefono": None, "rfc": mayusculas,
+                  "edad": None, "ocupacion": None}
+        for campo, transformar in campos.items():
+            if campo in request.data:
+                valor = request.data[campo]
+                setattr(admin, campo, transformar(valor) if transformar else valor)
+        admin.update = timezone.now()
+        admin.save()
+        return Response({"message": "Administrador actualizado correctamente",
+                         "admin": AdminSerializer(admin).data}, 200)
+
+    #Eliminar un administrador: no se borra, se desactiva su usuario (?id=)
+    @transaction.atomic
+    def delete(self, request, *args, **kwargs):
+        if not es_admin(request.user):
+            return sin_permiso()
+        admin = admin_activo(request)
+        if admin.user_id == request.user.id:
+            return Response({"message": "No puedes eliminar tu propia cuenta"}, 400)
+        admin.user.is_active = False
+        admin.user.save()
+        # Cierra cualquier sesión abierta del administrador desactivado
+        Token.objects.filter(user=admin.user).delete()
+        return Response({"message": "Administrador eliminado correctamente"}, 200)
